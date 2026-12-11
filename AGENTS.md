@@ -13,6 +13,7 @@ For the full architectural picture and local setup, see [Service architecture](R
 ## Commands
 - **Install dependencies:** `uv sync --locked`. To add/update, edit `pyproject.toml` then run `uv lock`.
 - **Run server:** `uv run manage.py runserver localhost:8081` (after `uv run manage.py migrate`).
+- **Sample data:** `uv run manage.py create_sample_events --list` / `uv run manage.py create_sample_events --preset basic` (creates sample events in both LinkedEvents and Kultus DB; requires `DEBUG=True` or `--force`).
 - **Containers:** This repo ships a `compose.yaml`. Use any Compose-compatible container engine (e.g., Podman Compose or Docker Compose). The README uses `docker compose up` as an example.
 - **Test:** Run `uv run pytest`. Note: Tests require a PostgreSQL user with `CREATEDB` privileges (see the Database section in the README).
 - **Lint & Format:** `pre-commit run -a ruff-check`, `pre-commit run -a ruff-format`.

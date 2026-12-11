@@ -15,6 +15,7 @@
   - [Installing Python requirements](#installing-python-requirements)
   - [Database](#database)
   - [Daily running, Debugging](#daily-running-debugging)
+  - [Creating sample events](#creating-sample-events)
 - [Configuration](#configuration)
   - [Generating secret key for Django](#generating-secret-key-for-django)
 - [API Documentation](#api-documentation)
@@ -233,6 +234,37 @@ Allow user to create test database
 - Run `uv run manage.py migrate`
 - Run `uv run manage.py runserver localhost:8081`
 - The project is now running at http://localhost:8081
+
+### Creating sample events
+
+To populate local development data in both LinkedEvents and the Kultus database using FactoryBoy, use the `create_sample_events` management command.
+
+Prerequisites:
+- At least one `Organisation` with a valid `publisher_id` exists in the Kultus database.
+- LinkedEvents API settings (`LINKED_EVENTS_API_ROOT`, `LINKED_EVENTS_API_KEY`, `LINKED_EVENTS_DATA_SOURCE`) are configured.
+- `DEBUG=True` (or pass `--force` to override).
+
+Nothing is created unless you explicitly pass `--preset` or `--events`:
+
+```bash
+# List available presets and individual event keys
+uv run manage.py create_sample_events --list
+
+# Create the 'basic' bundle (4 events) under the first existing Organisation
+uv run manage.py create_sample_events --preset basic
+
+# Create only specific individual events
+uv run manage.py create_sample_events --events unpublished_past published_auto_approval
+
+# Optional flags: custom prefix, organisation, place, or keyword
+uv run manage.py create_sample_events --preset basic --prefix "[Test]" --organisation-id 1
+```
+
+The `basic` preset creates 4 events:
+1. `unpublished_past` — draft event with 3 past occurrences.
+2. `unpublished_future` — draft event with 3 future occurrences.
+3. `published_auto_approval` — published, enrollable event with automatic approval, 3 future occurrences (1 full, 2 with seats left), and approved enrolments.
+4. `published_manual_approval` — published, enrollable event with manual approval, 3 future occurrences (1 full, 2 with seats left), and a mix of approved and pending enrolments.
 
 ## Configuration
 

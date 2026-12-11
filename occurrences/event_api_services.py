@@ -1,3 +1,19 @@
+"""LinkedEvents API service helpers for occurrences.
+
+This module contains two layers:
+
+1. Pre-existing module-level functions (e.g. ``fetch_event_as_json``,
+   ``update_event_to_linkedevents_api``, ``send_event_republish``,
+   ``send_event_unpublish``). These are kept intact for backwards
+   compatibility with existing callers (models, signals, GraphQL mutations)
+   and their test patches.
+2. ``LinkedEventsService``, a class-based entry point for reusable,
+   client-injectable LinkedEvents operations and a base class for specialised
+   services (such as ``SampleLinkedEventsService``). Where an operation already
+   exists as a module-level function, ``LinkedEventsService`` delegates to it
+   directly to avoid code duplication.
+"""
+
 import json
 import logging
 from datetime import timedelta
@@ -10,6 +26,7 @@ from graphene_linked_events.utils import api_client, format_response, json2obj
 from palvelutarjotin.exceptions import (
     ApiBadRequestError,
     ApiUsageError,
+    LinkedEventsApiError,
     ObjectDoesNotExistError,
 )
 
@@ -257,3 +274,44 @@ def prepare_published_event_data(
         data.update(event_data)
 
     return data
+
+
+class LinkedEventsService:
+    """Reusable base service encapsulating LinkedEvents REST API operations.
+
+    Introduced alongside the pre-existing module-level functions in this module
+    to support dependency injection of the REST client, clean subclassing for
+    specialised workflows (e.g. ``SampleLinkedEventsService``), and shared
+    event creation/deletion helpers that previously only existed inline in
+    GraphQL mutations.
+
+    Existing module-level functions are intentionally left untouched for
+    backwards compatibility; where behaviour already exists (such as
+    ``send_event_republish``), methods here delegate directly to them rather
+    than duplicating logic.
+    """
+
+    def __init__(self, client=None) -> None:
+        self.client = client or api_client
+
+    def build_resource_uri(self, resource: str, resource_id: str) -> str:
+        """Build a full LinkedEvents ``@id`` URI for a resource and its ID."""
+        return f"{self.client.root}{resource}/{resource_id}/"
+
+    def create_event(self, payload: dict) -> str:
+        """Create an event in LinkedEvents and return its assigned event ID."""
+        response = self.client.create("event", json.dumps(payload))
+        if response.status_code != 201:
+            raise LinkedEventsApiError(
+                f"Failed to create LinkedEvents event: "
+                f"HTTP {response.status_code} - {response.text}"
+            )
+        return response.json()["id"]
+
+    def publish_event(self, p_event: "PalvelutarjotinEvent") -> None:
+        """Publish an event in LinkedEvents via ``send_event_republish``."""
+        send_event_republish(p_event)
+
+    def delete_event(self, linked_event_id: str) -> None:
+        """Delete an event from LinkedEvents by its ``linked_event_id``."""
+        self.client.delete("event", linked_event_id)
