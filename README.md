@@ -243,7 +243,7 @@ Allow user to create test database
     Add the following lines to your local `.env`. Take a look at the `.env.example` to see list of required variables
 
     ```python
-    LINKED_EVENTS_API_ROOT=<your_linked_event_api_url>          # e.g. http://localhost:8000/v1/
+    LINKED_EVENTS_API_ROOT=<your_linked_event_api_url>          # e.g. http://localhost:8080/v1/ (compose) or http://localhost:8000/v1/ (trailing slash required)
     LINKED_EVENTS_API_KEY=<your_linked_event_api_key>           # value from Api key field in LinkedEvents data source
     LINKED_EVENTS_DATA_SOURCE=<your_linked_event_data_source>   # e.g. local-kultus
     ```
@@ -266,12 +266,15 @@ Allow user to create test database
 3. Create superuser:
 
     - If you run the Kultus API using Docker, first enter the backend container using
-      `docker exec -it kukkuu-backend bash` and run the next command inside the container
+      `docker exec -it kultus-backend bash` and run the next command inside the container
     - Run this command from the project root to create superuser:
 
       ```
-      python manage.py add_admin_user -u <username> -p <password> -e <email-address>
+      uv run manage.py add_admin_user -u <username> -p <password> -e <email-address>
       ```
+
+      *(Omitting flags defaults to `admin` / `admin` / `admin@example.com`.)*
+    - Make sure `HELUSERS_PASSWORD_LOGIN_DISABLED=False` is set in `.env` (included in `.env.example`, defaults to `True` in `settings.py`) to log in with a username and password locally.
 
     Then you can use this account to login to Kultus API admin interface at for example
     http://path_to_your_kultus_api/admin
@@ -305,7 +308,9 @@ Allow user to create test database
       API in debug mode, there will be a GraphQL client already available at http://path_to_your_kultus_api/graphql
       where you can run your graphql query/mutation. Note that in order to execute mutation or some query requires
       authentication. In that case, you'll have to login to the admin interface at the beginning of your session,
-      after that you can use that session to run graphql mutation in http://path_to_your_kultus_api/graphql
+      after that you can use that session to run graphql mutation in http://path_to_your_kultus_api/graphql.
+      For organisation-scoped queries and mutations, also attach a `Person` for your superuser to the Provider
+      `Organisation` created in step 4.
     - To be able to manage events via Provider UI, you have to log in the Provider UI first, and create an user there.
       You'll have to input some information and select the organisation from the organisation list that you created in
       step 2. After that, login to the Kultus-API admin interface using the superuser account, find the new user and
@@ -331,8 +336,8 @@ Allow user to create test database
       - You'll have to create the KeywordSet in LinkedEvents, add some Keywords to the KeywordSet, then set the
         KeywordSet ids to `.env`.
         - Create three keyword sets in LinkedEvents using this address:
-          http://path_to_your_linked_event/admin/events/keywordset / with the following name:
-          `Kultus Targer Groups`, `Kultus Additional Criteria`, `Kultus Categories`
+          http://path_to_your_linked_event/admin/events/keywordset/ with the following names:
+          `Kultus Target Groups`, `Kultus Additional Criteria`, `Kultus Categories`
         - Add some Keywords to all aboves KeywordSets. There should be some keywords already available in the system if
           you run the required importers in LinkedEvents. Or you can create new keywords yourself.
         - Get the IDs of those keyword sets and put them in `.env`
@@ -357,6 +362,10 @@ Allow user to create test database
 
     The importer can be used to create and update the notification templates or to check whether they are in sync.
     The importer can be used via Django management commands (in notification_importers app) or admin site tools.
+
+    ```bash
+    uv run manage.py import_notifications_from_template_files
+    ```
 
     To enable admin site tools, some configuration is needed:
 
