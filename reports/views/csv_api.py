@@ -266,6 +266,7 @@ class PalvelutarjotinEventEnrolmentsCsvView(
                 _("Contact mail"),
                 _("Contact phone"),
                 _("Is part of cultural route"),
+                _("Status"),
             ]
         )
 
@@ -329,13 +330,12 @@ class PalvelutarjotinEventEnrolmentsCsvView(
                 is_part_of_cultural_route_field.to_representation(
                     enrolment.is_part_of_cultural_route
                 ),
+                enrolment.get_status_display(),
             ]
         )
 
-    def _write_csv_events_approved_enrolments_table(self, request, queryset=None):
-        writer, response = self._create_csv_response_writer(
-            "kultus_events_approved_enrolments"
-        )
+    def _write_csv_events_enrolments_table(self, request, queryset=None):
+        writer, response = self._create_csv_response_writer("kultus_events_enrolments")
         queryset = self.get_queryset() if queryset is None else queryset
         # write access logs to auditlog
         with set_actor(
@@ -357,7 +357,7 @@ class PalvelutarjotinEventEnrolmentsCsvView(
             "Each row represents an enrolment and includes details such as "
             "the enrolment ID, linked event information, event dates and times, "
             "enrolment date and time, study group details, location, contact "
-            "information, and extra needs."
+            "information, extra needs, cultural route status, and enrolment status."
         ),
         responses={
             ("200", "text/csv"): OpenApiResponse(
@@ -368,8 +368,21 @@ class PalvelutarjotinEventEnrolmentsCsvView(
                 examples=[
                     OpenApiExample(
                         "CSV Event Enrolments Data",
-                        "Enrolment id,LinkedEvents id,LinkedEvents uri,Event starting date,Event starting time,Event ending date,Event ending time,Enrolment date,Enrolment time,Kindergarten / school / college,Group name,Study levels,Amount of children,Amount of adults,Event location,Extra needs,Contact mail,Contact phone\n"  # noqa: E501
-                        "123,linked-event-1,https://api.hel.fi/linkedevents/v1/event/linked-event-1,2025-05-10,10:00:00,2025-05-10,12:00:00,2025-05-01,14:30:00,Example School,Group A,preschool,15,2,Example Location,,contact@example.com,0123456789",  # noqa: E501
+                        (
+                            "Enrolment id,LinkedEvents id,LinkedEvents uri,"
+                            "Event starting date,Event starting time,"
+                            "Event ending date,Event ending time,Enrolment date,"
+                            "Enrolment time,Kindergarten / school / college,Group name,"
+                            "Study levels,Amount of children,Amount of adults,"
+                            "Event location,Extra needs,Contact mail,Contact phone,"
+                            "Is part of cultural route,Status\n"
+                            "123,linked-event-1,"
+                            "https://api.hel.fi/linkedevents/v1/event/linked-event-1,"
+                            "2025-05-10,10:00:00,2025-05-10,12:00:00,"
+                            "2025-05-01,14:30:00,Example School,Group A,preschool,"
+                            "15,2,Example Location,,contact@example.com,0123456789,"
+                            "Yes,approved"
+                        ),
                         media_type="text/csv",
                         summary=_("Example CSV output showing event enrolments"),
                     ),
@@ -382,7 +395,7 @@ class PalvelutarjotinEventEnrolmentsCsvView(
         queryset = self.get_queryset()
         # Inform the user if not all the data was included
         self.message_max_result(request, queryset)
-        return self._write_csv_events_approved_enrolments_table(request, queryset)
+        return self._write_csv_events_enrolments_table(request, queryset)
 
 
 class EnrolmentReportCsvView(ExportReportCsvView):
