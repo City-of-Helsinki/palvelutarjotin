@@ -614,10 +614,13 @@ class StudyGroupQuerySet(models.QuerySet):
         return self.annotate(enrolments_count=Count("enrolments", distinct=True))
 
     def user_can_view(self, user: User):
-        if not user.person:
-            return self.none
+        if user.is_staff or user.is_superuser:
+            return self
+        person = getattr(user, "person", None)
+        if not person:
+            return self.none()
         organisation_ids = [
-            entry[0] for entry in user.person.organisations.values_list("id")
+            entry[0] for entry in person.organisations.values_list("id")
         ]
         result = (
             self.with_organisation_ids()
@@ -837,9 +840,12 @@ class EnrolmentQuerySet(models.QuerySet):
         )
 
     def user_can_view(self, user: User):
-        if not user.person:
-            return self.none
-        organisation_ids = user.person.organisations.values("id")
+        if user.is_staff or user.is_superuser:
+            return self
+        person = getattr(user, "person", None)
+        if not person:
+            return self.none()
+        organisation_ids = person.organisations.values("id")
         return self.filter(occurrence__p_event__organisation__in=organisation_ids)
 
 
@@ -886,9 +892,12 @@ class EventQueueEnrolmentQuerySet(models.QuerySet):
         )
 
     def user_can_view(self, user: User):
-        if not user.person:
-            return self.none
-        organisation_ids = user.person.organisations.values("id")
+        if user.is_staff or user.is_superuser:
+            return self
+        person = getattr(user, "person", None)
+        if not person:
+            return self.none()
+        organisation_ids = person.organisations.values("id")
         return self.filter(p_event__organisation__in=organisation_ids)
 
     def enrolled_in_last_days(self, days=1):

@@ -92,9 +92,10 @@ class OrganisationPersonsMixin(ExportReportViewMixin):
 class PalvelutarjotinEventEnrolmentsMixin(ExportReportViewMixin):
     max_results = 2000
 
-    def message_max_result(self, request):
+    def message_max_result(self, request, queryset=None):
         # Inform the user if not all the data was included
-        if len(self.get_queryset()) == self.max_results:
+        queryset = self.get_queryset() if queryset is None else queryset
+        if len(queryset) == self.max_results:
             logger.warning(
                 "Queryset items maximum count exceeded "
                 + "when fetching data for events enrolments report."
@@ -123,7 +124,12 @@ class PalvelutarjotinEventEnrolmentsMixin(ExportReportViewMixin):
         This means that events and occurrences without any enrolments
         wont be included!
         """
-        queryset = Enrolment.objects.filter(status=Enrolment.STATUS_APPROVED)
+        user = getattr(self.request, "user", None)
+        if not user or not user.is_authenticated:
+            return Enrolment.objects.none()
+        queryset = Enrolment.objects.user_can_view(user).filter(
+            status=Enrolment.STATUS_APPROVED
+        )
 
         # Get URL parameter as a string, if exists
         event_ids = self.request.GET.get("ids", None)
@@ -160,8 +166,8 @@ class PalvelutarjotinEventEnrolmentsMixin(ExportReportViewMixin):
         # Order by occurrence start time
         # and select all related content that is needed in report.
         # In case a whole db is trying to be fetched, limit the amount of fetched items
-        return queryset.order_by(
-            "-occurrence__p_event__enrolment_start"
-        ).select_related("occurrence__p_event", "study_group", "person")[
-            : self.max_results
-        ]
+        return (
+            queryset.order_by("-occurrence__p_event__enrolment_start")
+            .select_related("occurrence__p_event", "study_group", "person")
+            .prefetch_related("study_group__study_levels")[: self.max_results]
+        )

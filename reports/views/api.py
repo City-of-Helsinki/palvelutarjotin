@@ -4,12 +4,12 @@ from django.utils.translation import gettext as _
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import generics
-from rest_framework.permissions import DjangoModelPermissions
 
 from common.utils import (
     to_local_datetime_if_naive,
 )
 from reports.models import EnrolmentReport
+from reports.permissions import DjangoViewModelPermissions
 from reports.serializers import EnrolmentReportSerializer
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ class EnrolmentReportListView(generics.ListAPIView):
     # Must be allowed only with model permissions (for 1 power bi user).
     # Should not be allowed for every staff member,
     # but only the ones with special permission.
-    permission_classes = [DjangoModelPermissions]
+    permission_classes = [DjangoViewModelPermissions]
     # It is wanted from Power bi reports creator,
     # that there should be no pagination
     pagination_class = None

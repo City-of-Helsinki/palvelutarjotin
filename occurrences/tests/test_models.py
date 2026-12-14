@@ -267,6 +267,40 @@ def test_study_group_user_can_view(
 
 
 @pytest.mark.django_db
+def test_user_can_view_for_non_staff_user_without_person_returns_empty_queryset(
+    mock_get_place_data, mock_get_event_data
+):
+    EnrolmentFactory()
+    EventQueueEnrolmentFactory()
+    user_without_person = UserFactory(is_staff=False, is_superuser=False)
+
+    assert StudyGroup.objects.user_can_view(user_without_person).count() == 0
+    assert Enrolment.objects.user_can_view(user_without_person).count() == 0
+    assert EventQueueEnrolment.objects.user_can_view(user_without_person).count() == 0
+
+
+@pytest.mark.django_db
+def test_user_can_view_for_staff_user_without_person_returns_all(
+    mock_get_place_data, mock_get_event_data
+):
+    EnrolmentFactory()
+    EventQueueEnrolmentFactory()
+    staff_user = UserFactory(is_staff=True, is_superuser=False)
+
+    assert (
+        StudyGroup.objects.user_can_view(staff_user).count()
+        == StudyGroup.objects.count()
+    )
+    assert (
+        Enrolment.objects.user_can_view(staff_user).count() == Enrolment.objects.count()
+    )
+    assert (
+        EventQueueEnrolment.objects.user_can_view(staff_user).count()
+        == EventQueueEnrolment.objects.count()
+    )
+
+
+@pytest.mark.django_db
 def test_study_level_creation():
     assert StudyLevel.objects.count() == len(StudyGroupStudyLevels.STUDY_LEVELS)
     StudyLevelFactory()

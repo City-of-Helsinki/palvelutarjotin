@@ -89,20 +89,29 @@ class PalvelutarjotinEventEnrolmentsAdminView(
     context_object_name = "enrolments"
 
     def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
         # Inform the user if not all the data was included
-        self.message_max_result(request)
-
-        return super().get(request, *args, **kwargs)
+        self.message_max_result(request, self.object_list)
+        return response
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        queryset = self.get_queryset()
+        queryset = (
+            self.object_list
+            if getattr(self, "object_list", None) is not None
+            else self.get_queryset()
+        )
+        approved_enrolments = [
+            enrolment
+            for enrolment in queryset
+            if enrolment.status == Enrolment.STATUS_APPROVED
+        ]
         context["linked_events_root"] = settings.LINKED_EVENTS_API_CONFIG["ROOT"]
         context["total_children"] = sum(
-            enrolment.study_group.group_size for enrolment in queryset
+            enrolment.study_group.group_size for enrolment in approved_enrolments
         )
         context["total_adults"] = sum(
-            enrolment.study_group.amount_of_adult for enrolment in queryset
+            enrolment.study_group.amount_of_adult for enrolment in approved_enrolments
         )
         context["opts"] = self.model._meta
 
