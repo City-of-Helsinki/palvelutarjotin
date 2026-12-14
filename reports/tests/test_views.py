@@ -1,3 +1,5 @@
+import csv
+import io
 from datetime import datetime, timedelta
 from datetime import timezone as datetime_timezone
 from unittest import mock
@@ -112,6 +114,7 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
         super().setUp()
         # Setup request and view.
         self.view = self.DummyPalvelutarjotinEventEnrolmentCsvView()
+        self.staff_user = UserFactory(is_staff=True)
 
     def test_get_node_id_with_integer(self):
         self.assertEqual(self.view.get_node_id("1"), 1)
@@ -138,6 +141,7 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
         self.view.request = RequestFactory().get(
             "/fake-path?ids=%s,%s,%s" % (p_event1.id, p_event2.id, p_event3.id)
         )
+        self.view.request.user = self.staff_user
         self.view.message_max_result(self.view.request)
         assert add_message.called
 
@@ -152,6 +156,7 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
                 3, occurrence=occurrence, status=Enrolment.STATUS_APPROVED
             )
         self.view.request = RequestFactory().get("/fake-path/")
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 9)
 
     @pytest.mark.django_db
@@ -162,7 +167,64 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
                 3, occurrence=occurrence, status=Enrolment.STATUS_APPROVED
             )
         self.view.request = RequestFactory().get("/fake-path/")
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 0)
+
+    @parameterized.expand(
+        [
+            ("provider", None, ["org1"]),
+            ("provider", "org2", []),
+            ("provider_without_person", None, []),
+            (None, None, []),
+            ("staff", None, ["org1", "org2"]),
+        ]
+    )
+    @pytest.mark.django_db
+    def test_get_queryset_scopes_to_provider_organisations(
+        self, user_role, filter_org, expected_orgs
+    ):
+        """
+        Verify PalvelutarjotinEventEnrolmentsMixin.get_queryset() scopes
+        enrolments by the requesting user's role and organisations.
+        """
+        today = datetime.now(tz=datetime_timezone.utc)
+        org1, org2 = OrganisationFactory.create_batch(2)
+        p_event1 = PalvelutarjotinEventFactory(organisation=org1, enrolment_start=today)
+        p_event2 = PalvelutarjotinEventFactory(organisation=org2, enrolment_start=today)
+        enrolments_by_org = {
+            "org1": EnrolmentFactory(
+                occurrence=OccurrenceFactory(p_event=p_event1),
+                status=Enrolment.STATUS_APPROVED,
+            ),
+            "org2": EnrolmentFactory(
+                occurrence=OccurrenceFactory(p_event=p_event2),
+                status=Enrolment.STATUS_APPROVED,
+            ),
+        }
+        events_by_org = {"org1": p_event1, "org2": p_event2}
+
+        path = (
+            f"/fake-path/?ids={events_by_org[filter_org].id}"
+            if filter_org
+            else "/fake-path/"
+        )
+        self.view.request = RequestFactory().get(path)
+
+        if user_role == "provider":
+            provider_user = UserFactory(
+                is_event_staff=True, is_staff=False, is_superuser=False
+            )
+            PersonFactory(user=provider_user, organisations=[org1])
+            self.view.request.user = provider_user
+        elif user_role == "provider_without_person":
+            self.view.request.user = UserFactory(
+                is_event_staff=True, is_staff=False, is_superuser=False
+            )
+        elif user_role == "staff":
+            self.view.request.user = self.staff_user
+
+        expected_enrolments = [enrolments_by_org[org] for org in expected_orgs]
+        self.assertCountEqual(list(self.view.get_queryset()), expected_enrolments)
 
     @pytest.mark.django_db
     def test_get_queryset_with_ids(self):
@@ -179,6 +241,7 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
         self.view.request = RequestFactory().get(
             "/fake-path?ids=%s,%s" % (p_event1.id, p_event2.id)
         )
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 6)
 
     @pytest.mark.django_db
@@ -206,20 +269,24 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
         self.view.request = RequestFactory().get(
             "/fake-path/?start=%s" % ((today - timedelta(days=2)).strftime("%Y-%m-%d"))
         )
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 6)
         self.view.request = RequestFactory().get(
             "/fake-path/?start=%s" % ((today + timedelta(days=1)).strftime("%Y-%m-%d"))
         )
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 0)
 
         # filtered with end
         self.view.request = RequestFactory().get(
             "/fake-path/?end=%s" % ((today - timedelta(days=2)).strftime("%Y-%m-%d"))
         )
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 6)
         self.view.request = RequestFactory().get(
             "/fake-path/?end=%s" % ((today - timedelta(days=3)).strftime("%Y-%m-%d"))
         )
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 3)
 
         # filtered with start and end
@@ -230,6 +297,7 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
                 (today - timedelta(days=2)).strftime("%Y-%m-%d"),
             )
         )
+        self.view.request.user = self.staff_user
         self.assertEqual(self.view.get_queryset().count(), 6)
 
 
@@ -270,7 +338,7 @@ class OrganisationPersonsAdminViewTest(TestCase):
 
     @pytest.mark.django_db
     def test_get_context_data(self):
-        user = UserFactory()
+        user = UserFactory(is_staff=True)
         self.view.request = RequestFactory().get("/fake-path/")
         self.view.request.user = user
         org1, org2 = OrganisationFactory.create_batch(2)
@@ -323,7 +391,7 @@ class PalvelutarjotinEventEnrolmentsAdminViewTest(TestCase):
         }
     )
     def test_get_context_data(self):
-        user = UserFactory()
+        user = UserFactory(is_staff=True)
         self.view.request = RequestFactory().get("/fake-path/")
         self.view.request.user = user
         today = datetime.now(tz=datetime_timezone.utc)
@@ -352,7 +420,7 @@ class PalvelutarjotinEventEnrolmentsAdminViewTest(TestCase):
         event_batch_count = 2
         enrolment_batch_count = 2
         enrolment_total_count = event_batch_count * enrolment_batch_count
-        user = UserFactory()
+        user = UserFactory(is_staff=True)
         today = datetime.now(tz=datetime_timezone.utc)
 
         p_event1, p_event2 = PalvelutarjotinEventFactory.create_batch(
@@ -395,11 +463,15 @@ class PersonsCsvViewTest(TestCase):
         persons_batch_count = 2
         person_1, person_2 = PersonFactory.create_batch(persons_batch_count)
 
-        admin_user = UserFactory(is_event_staff=True)
-        user = UserFactory(is_event_staff=False)
+        admin_user = UserFactory(is_staff=True)
+        event_staff_user = UserFactory(is_event_staff=True, is_staff=False)
+        user = UserFactory(is_event_staff=False, is_staff=False)
 
         user_api_client = APIClient()
         user_api_client.force_authenticate(user=user)
+
+        event_staff_api_client = APIClient()
+        event_staff_api_client.force_authenticate(user=event_staff_user)
 
         staff_api_client = APIClient()
         staff_api_client.force_authenticate(user=admin_user)
@@ -408,6 +480,12 @@ class PersonsCsvViewTest(TestCase):
             "/reports/persons/csv/?ids={}".format(person_1.id)
         )
         # Forbidden
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+        response = event_staff_api_client.get(
+            "/reports/persons/csv/?ids={}".format(person_1.id)
+        )
+        # Non-staff event provider is forbidden from dumping all persons
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
         response = staff_api_client.get(
@@ -426,7 +504,7 @@ class PersonsCsvViewTest(TestCase):
         self,
     ):
         person_batch_count = 2
-        admin_user = UserFactory(is_event_staff=True)
+        admin_user = UserFactory(is_staff=True)
         PersonFactory.create_batch(
             person_batch_count,
         )
@@ -457,11 +535,15 @@ class OrganisationPersonsCsvViewTest(TestCase):
         person_1 = PersonFactory.create(organisations=[org1])
         person_2 = PersonFactory.create(organisations=[org2])
 
-        admin_user = UserFactory(is_event_staff=True)
-        user = UserFactory(is_event_staff=False)
+        admin_user = UserFactory(is_staff=True)
+        event_staff_user = UserFactory(is_event_staff=True, is_staff=False)
+        user = UserFactory(is_event_staff=False, is_staff=False)
 
         user_api_client = APIClient()
         user_api_client.force_authenticate(user=user)
+
+        event_staff_api_client = APIClient()
+        event_staff_api_client.force_authenticate(user=event_staff_user)
 
         staff_api_client = APIClient()
         staff_api_client.force_authenticate(user=admin_user)
@@ -470,6 +552,12 @@ class OrganisationPersonsCsvViewTest(TestCase):
             "/reports/organisation/persons/csv/?ids={}".format(org1.id)
         )
         # Forbidden
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+        response = event_staff_api_client.get(
+            "/reports/organisation/persons/csv/?ids={}".format(org1.id)
+        )
+        # Non-staff event provider is forbidden from dumping organisation persons
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
         response = staff_api_client.get(
@@ -536,6 +624,7 @@ class PalvelutarjotinEventEnrolmentsTest(TestCase):
             )
 
         admin_user = UserFactory(is_event_staff=True)
+        PersonFactory(user=admin_user, organisations=[p_events[0].organisation])
         user = UserFactory(is_event_staff=False)
 
         user_api_client = APIClient()
@@ -565,6 +654,100 @@ class PalvelutarjotinEventEnrolmentsTest(TestCase):
 
         self.assertNotContains(response, p_events[1].linked_event_id)
         self.assertNotContains(response, p_events[2].linked_event_id)
+
+    @pytest.mark.django_db
+    def test_provider_cannot_export_other_organisations_enrolments(self):
+        today = datetime.now(tz=datetime_timezone.utc)
+        org1, org2 = OrganisationFactory.create_batch(2)
+        provider_user = UserFactory(
+            is_event_staff=True, is_staff=False, is_superuser=False
+        )
+        PersonFactory(user=provider_user, organisations=[org1])
+
+        p_event_org1 = PalvelutarjotinEventFactory(
+            organisation=org1, enrolment_start=today
+        )
+        p_event_org2 = PalvelutarjotinEventFactory(
+            organisation=org2, enrolment_start=today
+        )
+        enrolment_org1 = EnrolmentFactory(
+            occurrence=OccurrenceFactory(p_event=p_event_org1),
+            status=Enrolment.STATUS_APPROVED,
+        )
+        enrolment_org2 = EnrolmentFactory(
+            occurrence=OccurrenceFactory(p_event=p_event_org2),
+            status=Enrolment.STATUS_APPROVED,
+        )
+
+        client = APIClient()
+
+        # 0. Anonymous user -> 401 (no AttributeError on AnonymousUser)
+        response = client.get(
+            f"/reports/palvelutarjotinevent/enrolments/csv/?ids={p_event_org1.id}"
+        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+        client.force_authenticate(user=provider_user)
+
+        # 1. Own organisation's event (integer id and Relay global id) -> included
+        for event_id in (
+            p_event_org1.id,
+            to_global_id("PalvelutarjotinEventNode", p_event_org1.id),
+        ):
+            response = client.get(
+                f"/reports/palvelutarjotinevent/enrolments/csv/?ids={event_id}"
+            )
+            assert response.status_code == status.HTTP_200_OK
+            self.assertContains(response, p_event_org1.linked_event_id)
+            self.assertContains(response, enrolment_org1.person.email_address)
+            self.assertNotContains(response, p_event_org2.linked_event_id)
+            self.assertNotContains(response, enrolment_org2.person.email_address)
+
+        # 2. Manipulated request targeting another organisation's event (int & global id) -> header only
+        for other_event_id in (
+            p_event_org2.id,
+            to_global_id("PalvelutarjotinEventNode", p_event_org2.id),
+        ):
+            response = client.get(
+                f"/reports/palvelutarjotinevent/enrolments/csv/?ids={other_event_id}"
+            )
+            assert response.status_code == status.HTTP_200_OK
+            self.assertNotContains(response, p_event_org2.linked_event_id)
+            self.assertNotContains(response, enrolment_org2.person.email_address)
+            rows = list(
+                csv.reader(
+                    io.StringIO(response.content.decode("utf-8-sig")), delimiter=";"
+                )
+            )
+            assert len(rows) == 1
+
+        # 3. Combined ids (own + other org) -> only own org returned
+        response = client.get(
+            f"/reports/palvelutarjotinevent/enrolments/csv/?ids={p_event_org1.id},{p_event_org2.id}"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        self.assertContains(response, p_event_org1.linked_event_id)
+        self.assertNotContains(response, p_event_org2.linked_event_id)
+        self.assertNotContains(response, enrolment_org2.person.email_address)
+
+        # 4. No ids filter (all events fallback) -> only own org returned
+        response = client.get("/reports/palvelutarjotinevent/enrolments/csv/")
+        assert response.status_code == status.HTTP_200_OK
+        self.assertContains(response, p_event_org1.linked_event_id)
+        self.assertNotContains(response, p_event_org2.linked_event_id)
+        self.assertNotContains(response, enrolment_org2.person.email_address)
+
+        # 5. Provider without a Person record -> header only, no 500 error
+        provider_without_person = UserFactory(
+            is_event_staff=True, is_staff=False, is_superuser=False
+        )
+        client.force_authenticate(user=provider_without_person)
+        response = client.get("/reports/palvelutarjotinevent/enrolments/csv/")
+        assert response.status_code == status.HTTP_200_OK
+        rows = list(
+            csv.reader(io.StringIO(response.content.decode("utf-8-sig")), delimiter=";")
+        )
+        assert len(rows) == 1
 
     @pytest.mark.django_db
     def test_auditlog_access_logging(
@@ -609,6 +792,150 @@ class PalvelutarjotinEventEnrolmentsTest(TestCase):
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("mock_get_event_or_place_data")
+class ReportEndpointsPermissionsTest(TestCase):
+    def setUp(self):
+        self.org = OrganisationFactory()
+        today = datetime.now(tz=datetime_timezone.utc)
+        p_event = PalvelutarjotinEventFactory(
+            organisation=self.org, enrolment_start=today
+        )
+        EnrolmentFactory(
+            occurrence=OccurrenceFactory(p_event=p_event),
+            status=Enrolment.STATUS_APPROVED,
+        )
+        EnrolmentReportFactory()
+        content_type = ContentType.objects.get_for_model(EnrolmentReport)
+        self.view_permission = Permission.objects.get(
+            codename="view_enrolmentreport", content_type=content_type
+        )
+
+    def _create_user_for_role(self, role):
+        if role == "anonymous":
+            return None
+        if role == "regular":
+            user = UserFactory(is_event_staff=False, is_staff=False, is_superuser=False)
+            PersonFactory(user=user, organisations=[self.org])
+            return user
+        if role == "event_staff":
+            user = UserFactory(is_event_staff=True, is_staff=False, is_superuser=False)
+            PersonFactory(user=user, organisations=[self.org])
+            return user
+        if role == "staff":
+            return UserFactory(is_staff=True, is_superuser=False)
+        if role == "staff_with_report_perm":
+            user = UserFactory(is_staff=True, is_superuser=False)
+            user.user_permissions.add(self.view_permission)
+            return user
+        if role == "superuser":
+            return UserFactory(is_superuser=True, is_staff=True)
+        raise ValueError(f"Unknown role: {role}")
+
+    @parameterized.expand(
+        [
+            # Persons CSV (Django Admin staff only)
+            ("/reports/persons/csv/", "anonymous", status.HTTP_401_UNAUTHORIZED),
+            ("/reports/persons/csv/", "regular", status.HTTP_403_FORBIDDEN),
+            ("/reports/persons/csv/", "event_staff", status.HTTP_403_FORBIDDEN),
+            ("/reports/persons/csv/", "staff", status.HTTP_200_OK),
+            ("/reports/persons/csv/", "staff_with_report_perm", status.HTTP_200_OK),
+            ("/reports/persons/csv/", "superuser", status.HTTP_200_OK),
+            # Organisation persons CSV (Django Admin staff only)
+            (
+                "/reports/organisation/persons/csv/",
+                "anonymous",
+                status.HTTP_401_UNAUTHORIZED,
+            ),
+            (
+                "/reports/organisation/persons/csv/",
+                "regular",
+                status.HTTP_403_FORBIDDEN,
+            ),
+            (
+                "/reports/organisation/persons/csv/",
+                "event_staff",
+                status.HTTP_403_FORBIDDEN,
+            ),
+            ("/reports/organisation/persons/csv/", "staff", status.HTTP_200_OK),
+            (
+                "/reports/organisation/persons/csv/",
+                "staff_with_report_perm",
+                status.HTTP_200_OK,
+            ),
+            ("/reports/organisation/persons/csv/", "superuser", status.HTTP_200_OK),
+            # Event enrolments CSV (event staff scoped to own orgs, or Django Admin staff)
+            (
+                "/reports/palvelutarjotinevent/enrolments/csv/",
+                "anonymous",
+                status.HTTP_401_UNAUTHORIZED,
+            ),
+            (
+                "/reports/palvelutarjotinevent/enrolments/csv/",
+                "regular",
+                status.HTTP_403_FORBIDDEN,
+            ),
+            (
+                "/reports/palvelutarjotinevent/enrolments/csv/",
+                "event_staff",
+                status.HTTP_200_OK,
+            ),
+            (
+                "/reports/palvelutarjotinevent/enrolments/csv/",
+                "staff",
+                status.HTTP_200_OK,
+            ),
+            (
+                "/reports/palvelutarjotinevent/enrolments/csv/",
+                "staff_with_report_perm",
+                status.HTTP_200_OK,
+            ),
+            (
+                "/reports/palvelutarjotinevent/enrolments/csv/",
+                "superuser",
+                status.HTTP_200_OK,
+            ),
+            # Enrolment reports CSV (Django Admin staff + view_enrolmentreport)
+            (
+                "/reports/enrolmentreports/csv/",
+                "anonymous",
+                status.HTTP_401_UNAUTHORIZED,
+            ),
+            ("/reports/enrolmentreports/csv/", "regular", status.HTTP_403_FORBIDDEN),
+            (
+                "/reports/enrolmentreports/csv/",
+                "event_staff",
+                status.HTTP_403_FORBIDDEN,
+            ),
+            ("/reports/enrolmentreports/csv/", "staff", status.HTTP_403_FORBIDDEN),
+            (
+                "/reports/enrolmentreports/csv/",
+                "staff_with_report_perm",
+                status.HTTP_200_OK,
+            ),
+            ("/reports/enrolmentreports/csv/", "superuser", status.HTTP_200_OK),
+            # Enrolment reports JSON API (requires view_enrolmentreport)
+            ("/reports/enrolmentreport/", "anonymous", status.HTTP_403_FORBIDDEN),
+            ("/reports/enrolmentreport/", "regular", status.HTTP_403_FORBIDDEN),
+            ("/reports/enrolmentreport/", "event_staff", status.HTTP_403_FORBIDDEN),
+            ("/reports/enrolmentreport/", "staff", status.HTTP_403_FORBIDDEN),
+            (
+                "/reports/enrolmentreport/",
+                "staff_with_report_perm",
+                status.HTTP_200_OK,
+            ),
+            ("/reports/enrolmentreport/", "superuser", status.HTTP_200_OK),
+        ]
+    )
+    def test_endpoint_access_by_role(self, url, role, expected_status):
+        client = APIClient()
+        user = self._create_user_for_role(role)
+        if user is not None:
+            client.force_authenticate(user=user)
+        assert client.get(url).status_code == expected_status
+        assert client.head(url).status_code == expected_status
+
+
+@pytest.mark.django_db
 @pytest.mark.usefixtures("mock_get_event_data")
 class EnrolmentReportListViewTest(TestCase):
     TEST_TIMEZONE_SETTINGS = {
@@ -636,6 +963,18 @@ class EnrolmentReportListViewTest(TestCase):
     def test_permissionless_user_cannot_access_enrolment_reports(self):
         response = self._goto_reports()
         assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_authenticated_user_without_permission_cannot_access_enrolment_reports(
+        self,
+    ):
+        for user_without_permission in (
+            UserFactory(is_event_staff=True, is_staff=False),
+            UserFactory(is_staff=True, is_superuser=False),
+        ):
+            client = APIClient()
+            client.force_authenticate(user=user_without_permission)
+            assert client.get(self.root).status_code == status.HTTP_403_FORBIDDEN
+            assert client.head(self.root).status_code == status.HTTP_403_FORBIDDEN
 
     def test_all_enrolment_reports_are_in_single_page(self):
         # FIXME: slow

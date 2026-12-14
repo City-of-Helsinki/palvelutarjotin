@@ -12,7 +12,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiExample, OpenApiResponse, extend_schema
 from rest_framework import generics
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import IsAdminUser
 
 from common.utils import (
     get_client_ip,
@@ -21,6 +21,7 @@ from occurrences.models import PalvelutarjotinEvent
 from organisations.models import Organisation, Person
 from palvelutarjotin.oidc import KultusApiTokenAuthentication
 from reports.models import EnrolmentReport
+from reports.permissions import DjangoViewModelPermissions, IsEventAdminUser
 from reports.serializers import EnrolmentReportSerializer, IsPartOfCulturalRouteField
 from reports.services import get_place_json_from_linkedevents
 from reports.views.mixins import (
@@ -31,15 +32,6 @@ from reports.views.mixins import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-class IsEventAdminUser(BasePermission):
-    """
-    Allows access only to event admin users.
-    """
-
-    def has_permission(self, request, view):
-        return bool(request.user and request.user.is_event_staff)
 
 
 class ExportReportCsvView(ExportReportViewMixin, generics.GenericAPIView):
@@ -58,7 +50,7 @@ class ExportReportCsvView(ExportReportViewMixin, generics.GenericAPIView):
     model = None
     serializer_class = None
     authentication_classes = [KultusApiTokenAuthentication, SessionAuthentication]
-    permission_classes = [IsEventAdminUser]
+    permission_classes = [IsAdminUser]
     csv_dialect = csv.excel
     csv_delimiter = ";"
 
@@ -241,6 +233,7 @@ class PalvelutarjotinEventEnrolmentsCsvView(
     """
 
     model = PalvelutarjotinEvent
+    permission_classes = [IsEventAdminUser]
 
     DATE_FORMAT = "%d.%m.%y"
     TIME_FORMAT = "%H:%M:%S"
@@ -339,17 +332,18 @@ class PalvelutarjotinEventEnrolmentsCsvView(
             ]
         )
 
-    def _write_csv_events_approved_enrolments_table(self, request):
+    def _write_csv_events_approved_enrolments_table(self, request, queryset=None):
         writer, response = self._create_csv_response_writer(
             "kultus_events_approved_enrolments"
         )
+        queryset = self.get_queryset() if queryset is None else queryset
         # write access logs to auditlog
         with set_actor(
             actor=request.user,
             remote_addr=get_client_ip(request),
         ):
             self._write_csv_header_row(writer)
-            for enrolment in self.get_queryset():
+            for enrolment in queryset:
                 accessed.send(sender=enrolment.__class__, instance=enrolment)
                 self._write_csv_data_row(writer, enrolment)
 
@@ -385,9 +379,10 @@ class PalvelutarjotinEventEnrolmentsCsvView(
         tags=["Reports CSV export"],
     )
     def get(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
         # Inform the user if not all the data was included
-        self.message_max_result(request)
-        return self._write_csv_events_approved_enrolments_table(request)
+        self.message_max_result(request, queryset)
+        return self._write_csv_events_approved_enrolments_table(request, queryset)
 
 
 class EnrolmentReportCsvView(ExportReportCsvView):
@@ -401,6 +396,7 @@ class EnrolmentReportCsvView(ExportReportCsvView):
 
     model = EnrolmentReport
     serializer_class = EnrolmentReportSerializer
+    permission_classes = [IsAdminUser, DjangoViewModelPermissions]
     _is_part_of_cultural_route_field = IsPartOfCulturalRouteField()
 
     def get_field_value(self, obj, field_name):
