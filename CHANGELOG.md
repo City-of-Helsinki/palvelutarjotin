@@ -1,6 +1,13 @@
 <!-- REMINDER: While updating changelog, also remember to update
 the version in palvelutarjotin/__init.py__ -->
 
+## [1.36.11](https://github.com/City-of-Helsinki/palvelutarjotin/compare/palvelutarjotin-v1.36.10...palvelutarjotin-v1.36.11) (2026-12-15)
+
+
+### Dependencies
+
+* Bump django from 5.2.17 to 5.2.20 ([56c0429](https://github.com/City-of-Helsinki/palvelutarjotin/commit/56c0429413853a2e49732567966a596137a0b694))
+
 ## [1.36.10](https://github.com/City-of-Helsinki/palvelutarjotin/compare/palvelutarjotin-v1.36.9...palvelutarjotin-v1.36.10) (2026-11-11)
 
 
