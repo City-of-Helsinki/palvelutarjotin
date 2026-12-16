@@ -1,6 +1,13 @@
 <!-- REMINDER: While updating changelog, also remember to update
 the version in palvelutarjotin/__init.py__ -->
 
+## [1.36.12](https://github.com/City-of-Helsinki/palvelutarjotin/compare/palvelutarjotin-v1.36.11...palvelutarjotin-v1.36.12) (2026-12-16)
+
+
+### Bug Fixes
+
+* **reports:** Align report view permissions and queryset scoping ([aa4f890](https://github.com/City-of-Helsinki/palvelutarjotin/commit/aa4f890748c48b027e68abbfd33a4f44fb3f2ffe))
+
 ## [1.36.11](https://github.com/City-of-Helsinki/palvelutarjotin/compare/palvelutarjotin-v1.36.10...palvelutarjotin-v1.36.11) (2026-12-15)
 
 
