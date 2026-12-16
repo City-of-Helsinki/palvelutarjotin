@@ -127,9 +127,7 @@ class PalvelutarjotinEventEnrolmentsMixin(ExportReportViewMixin):
         user = getattr(self.request, "user", None)
         if not user or not user.is_authenticated:
             return Enrolment.objects.none()
-        queryset = Enrolment.objects.user_can_view(user).filter(
-            status=Enrolment.STATUS_APPROVED
-        )
+        queryset = Enrolment.objects.user_can_view(user)
 
         # Get URL parameter as a string, if exists
         event_ids = self.request.GET.get("ids", None)
