@@ -6,8 +6,8 @@ from django.utils import timezone
 
 from common.tests.utils import mocked_json_response
 from common.utils import format_linked_event_datetime
-from occurrences.event_api_services import api_client as le_api_client
 from occurrences.event_api_services import (
+    LinkedEventsService,
     fetch_event_as_json,
     fetch_place_as_json,
     get_enrollable_event_time_range_from_occurrences,
@@ -16,8 +16,13 @@ from occurrences.event_api_services import (
     send_event_unpublish,
     update_event_to_linkedevents_api,
 )
+from occurrences.event_api_services import api_client as le_api_client
 from occurrences.factories import OccurrenceFactory, PalvelutarjotinEventFactory
-from palvelutarjotin.exceptions import ApiBadRequestError, ObjectDoesNotExistError
+from palvelutarjotin.exceptions import (
+    ApiBadRequestError,
+    LinkedEventsApiError,
+    ObjectDoesNotExistError,
+)
 
 
 class TestSendEventRepublish:
@@ -226,3 +231,54 @@ class TestResolveUnitNameWithUnitId:
 
         with pytest.raises(ObjectDoesNotExistError, match="no longer available"):
             resolve_unit_name_with_unit_id(mock_study_group)
+
+
+class TestLinkedEventsService:
+    def test_build_resource_uri(self):
+        client = Mock(root="http://testserver/v1/")
+        service = LinkedEventsService(client=client)
+
+        assert service.build_resource_uri("place", "tprek:123") == (
+            "http://testserver/v1/place/tprek:123/"
+        )
+
+    def test_create_event_success(self):
+        client = Mock()
+        client.create.return_value = mocked_json_response(
+            data={"id": "kultus:123"}, status_code=201
+        )
+        service = LinkedEventsService(client=client)
+
+        event_id = service.create_event({"name": {"fi": "Test"}})
+
+        assert event_id == "kultus:123"
+        client.create.assert_called_once_with("event", '{"name": {"fi": "Test"}}')
+
+    def test_create_event_raises_on_non_201(self):
+        client = Mock()
+        client.create.return_value = mocked_json_response(
+            data={"location": ["Invalid"]}, status_code=400
+        )
+        service = LinkedEventsService(client=client)
+
+        with pytest.raises(LinkedEventsApiError, match="HTTP 400"):
+            service.create_event({"name": {"fi": "Test"}})
+
+    @patch("occurrences.event_api_services.send_event_republish")
+    def test_publish_event_delegates_to_send_event_republish(
+        self, mock_send_event_republish
+    ):
+        service = LinkedEventsService(client=Mock())
+        p_event = Mock()
+
+        service.publish_event(p_event)
+
+        mock_send_event_republish.assert_called_once_with(p_event)
+
+    def test_delete_event(self):
+        client = Mock()
+        service = LinkedEventsService(client=client)
+
+        service.delete_event("kultus:123")
+
+        client.delete.assert_called_once_with("event", "kultus:123")
