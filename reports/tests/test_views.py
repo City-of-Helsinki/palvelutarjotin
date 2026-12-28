@@ -160,15 +160,20 @@ class PalvelutarjotinEventEnrolmentsMixinTest(TestCase):
         self.assertEqual(self.view.get_queryset().count(), 9)
 
     @pytest.mark.django_db
-    def test_get_queryset_with_unapproved_enrolments(self):
-        for p_event in PalvelutarjotinEventFactory.create_batch(3):
-            occurrence = OccurrenceFactory(p_event=p_event)
-            EnrolmentFactory.create_batch(
-                3, occurrence=occurrence, status=Enrolment.STATUS_APPROVED
-            )
+    def test_get_queryset_includes_all_statuses(self):
+        today = datetime.now(tz=datetime_timezone.utc)
+        p_event = PalvelutarjotinEventFactory(enrolment_start=today)
+        occurrence = OccurrenceFactory(p_event=p_event)
+        for enrolment_status in [
+            Enrolment.STATUS_APPROVED,
+            Enrolment.STATUS_PENDING,
+            Enrolment.STATUS_CANCELLED,
+            Enrolment.STATUS_DECLINED,
+        ]:
+            EnrolmentFactory(occurrence=occurrence, status=enrolment_status)
         self.view.request = RequestFactory().get("/fake-path/")
         self.view.request.user = self.staff_user
-        self.assertEqual(self.view.get_queryset().count(), 0)
+        self.assertEqual(self.view.get_queryset().count(), 4)
 
     @parameterized.expand(
         [
@@ -453,6 +458,33 @@ class PalvelutarjotinEventEnrolmentsAdminViewTest(TestCase):
         self.assertEqual(access_log_entry.actor, user)
         self.assertEqual(access_log_entry.remote_addr, REMOTE_ADDR)
 
+    @pytest.mark.django_db
+    def test_renders_all_enrolment_statuses_with_status_column(self):
+        staff_user = UserFactory(is_staff=True)
+        self.client.force_login(staff_user)
+        today = datetime.now(tz=datetime_timezone.utc)
+        p_event = PalvelutarjotinEventFactory(enrolment_start=today)
+        occurrence = OccurrenceFactory(p_event=p_event, amount_of_seats=100)
+        statuses = [
+            Enrolment.STATUS_APPROVED,
+            Enrolment.STATUS_PENDING,
+            Enrolment.STATUS_CANCELLED,
+            Enrolment.STATUS_DECLINED,
+        ]
+        enrolments = [
+            EnrolmentFactory(occurrence=occurrence, status=enrolment_status)
+            for enrolment_status in statuses
+        ]
+
+        response = self.client.get(
+            f"/reports/palvelutarjotinevent/enrolments/?ids={p_event.id}"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        self.assertContains(response, "<th>Status</th>")
+        for enrolment in enrolments:
+            self.assertContains(response, enrolment.person.email_address)
+            self.assertContains(response, f"<td>{enrolment.get_status_display()}</td>")
+
 
 @pytest.mark.usefixtures("mock_get_event_data")
 class PersonsCsvViewTest(TestCase):
@@ -654,6 +686,57 @@ class PalvelutarjotinEventEnrolmentsTest(TestCase):
 
         self.assertNotContains(response, p_events[1].linked_event_id)
         self.assertNotContains(response, p_events[2].linked_event_id)
+        assert (
+            response["Content-Disposition"]
+            == "attachment; filename=kultus_events_enrolments.csv"
+        )
+
+    @pytest.mark.django_db
+    def test_export_enrolment_csv_includes_all_statuses_and_status_column(self):
+        today = datetime.now(tz=datetime_timezone.utc)
+        p_event = PalvelutarjotinEventFactory(enrolment_start=today)
+        occurrence = OccurrenceFactory(p_event=p_event, amount_of_seats=100)
+        statuses = [
+            Enrolment.STATUS_APPROVED,
+            Enrolment.STATUS_PENDING,
+            Enrolment.STATUS_CANCELLED,
+            Enrolment.STATUS_DECLINED,
+        ]
+        enrolments = [
+            EnrolmentFactory(occurrence=occurrence, status=enrolment_status)
+            for enrolment_status in statuses
+        ]
+
+        admin_user = UserFactory(is_event_staff=True)
+        PersonFactory(user=admin_user, organisations=[p_event.organisation])
+        staff_api_client = APIClient()
+        staff_api_client.force_authenticate(user=admin_user)
+
+        response = staff_api_client.get(
+            f"/reports/palvelutarjotinevent/enrolments/csv/?ids={p_event.id}"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert (
+            response["Content-Disposition"]
+            == "attachment; filename=kultus_events_enrolments.csv"
+        )
+
+        content = response.content.decode("utf-8-sig")
+        rows = list(csv.reader(io.StringIO(content), delimiter=";"))
+        header = rows[0]
+        assert header[-1] == "Status"
+
+        data_rows = rows[1:]
+        assert len(data_rows) == len(enrolments)
+        status_by_enrolment_id = {int(row[0]): row[-1] for row in data_rows}
+        email_by_enrolment_id = {
+            int(row[0]): row[header.index("Contact mail")] for row in data_rows
+        }
+        for enrolment in enrolments:
+            assert (
+                status_by_enrolment_id[enrolment.id] == enrolment.get_status_display()
+            )
+            assert email_by_enrolment_id[enrolment.id] == enrolment.person.email_address
 
     @pytest.mark.django_db
     def test_provider_cannot_export_other_organisations_enrolments(self):

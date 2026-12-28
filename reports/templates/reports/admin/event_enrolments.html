@@ -12,7 +12,7 @@
 
 {% block content %}
 <table>
-    <caption>{% trans "Events' approved enrolments" %}</caption>
+    <caption>{% trans "Events' enrolments" %}</caption>
     <thead>
         <tr>
             <th>{% trans "Enrolment id" %}</th>
@@ -25,6 +25,7 @@
             <th>{% trans "Amount of adults" %}</th>
             <th>{% trans "Extra needs" %}</th>
             <th>{% trans "Contact mail" %}</th>
+            <th>{% trans "Status" %}</th>
         </tr>
     </thead>
     <tbody>
@@ -50,6 +51,7 @@
             {% else %}
             <td><span style="color: gray">{% trans "Deleted" %} {{enrolment.person_deleted_at|date:"d.m.Y"}}</span></td>
             {% endif %}
+            <td>{{enrolment.get_status_display}}</td>
         </tr>
         {% endfor %}
     </tbody>
@@ -63,6 +65,7 @@
             <td></td>
             <td>{{total_children}}</td>
             <td>{{total_adults}}</td>
+            <td></td>
             <td></td>
             <td></td>
         </tr>
