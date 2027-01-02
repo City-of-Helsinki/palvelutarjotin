@@ -1,6 +1,13 @@
 <!-- REMINDER: While updating changelog, also remember to update
 the version in palvelutarjotin/__init.py__ -->
 
+## [1.36.13](https://github.com/City-of-Helsinki/palvelutarjotin/compare/palvelutarjotin-v1.36.12...palvelutarjotin-v1.36.13) (2027-01-02)
+
+
+### Dependencies
+
+* Bump sqlparse from 0.6.0 to 0.6.1 ([2d00dd6](https://github.com/City-of-Helsinki/palvelutarjotin/commit/2d00dd6e9b7833e9157bbc242cb5edcca42f625c))
+
 ## [1.36.12](https://github.com/City-of-Helsinki/palvelutarjotin/compare/palvelutarjotin-v1.36.11...palvelutarjotin-v1.36.12) (2026-12-16)
 
 
